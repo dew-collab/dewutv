@@ -1,0 +1,45 @@
+name: Build DEW U Fire TV APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack app source
+        run: unzip -o dewu-firetv-src.zip
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Signing key
+        env:
+          KS_B64: ${{ secrets.DEWU_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.DEWU_KEYSTORE_PASS }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > app/dewu-upload.jks
+            echo "DEWU_KEYSTORE_PASS=$KS_PASS" >> $GITHUB_ENV
+          else
+            keytool -genkeypair -keystore app/dewu-upload.jks -alias dewu -keyalg RSA -keysize 2048 -validity 10000 -storepass temp-build-key -keypass temp-build-key -dname "CN=DEW U"
+            echo "DEWU_KEYSTORE_PASS=temp-build-key" >> $GITHUB_ENV
+          fi
+      - name: Build release APK
+        run: gradle :app:assembleRelease --no-daemon
+      - run: cp app/build/outputs/apk/release/app-release.apk DEWU-FireTV.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DEWU-FireTV
+          path: DEWU-FireTV.apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: DEW U Fire TV build ${{ github.run_number }}
+          files: DEWU-FireTV.apk
